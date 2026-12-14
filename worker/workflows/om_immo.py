@@ -29,8 +29,10 @@ SALE_CATEGORIES = (
     "commercesbureaux",
     "entrepotsgarages",
 )
-STATE_FILENAME = "om-immo-gembloux-state.json"
+STATE_FILENAME = "om-immo-gembloux-state.jsonl"
 STATE_PURPOSE = "batch"
+STATE_CUSTOM_ID = "om-immo-state"
+STATE_MODEL = "mistral-small-latest"
 GEMBLOUX_POSTAL_CODES = frozenset({"5030", "5031", "5032"})
 GEMBLOUX_COMMUNES = frozenset(
     {
@@ -165,6 +167,26 @@ def compute_new(
     return new_listings, updated, skipped_sold
 
 
+def encode_state_file(state: dict[str, Any]) -> bytes:
+    """Encode the state as a valid batch JSONL line (storage only, never run)."""
+    line = {
+        "custom_id": STATE_CUSTOM_ID,
+        "body": {
+            "model": STATE_MODEL,
+            "max_tokens": 1,
+            "messages": [{"role": "user", "content": json.dumps(state, ensure_ascii=False)}],
+        },
+    }
+    return (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def decode_state_file(content: str) -> dict[str, Any]:
+    line = json.loads(content.strip().splitlines()[0])
+    if line.get("custom_id") != STATE_CUSTOM_ID:
+        raise ValueError(f"unexpected custom_id: {line.get('custom_id')}")
+    return json.loads(line["body"]["messages"][0]["content"])
+
+
 def _bearer_token() -> str:
     import os
     from pathlib import Path
@@ -235,19 +257,19 @@ async def load_state() -> dict[str, Any] | None:
             f"{_api_base()}/v1/files/{matching[0]['id']}/content", headers=_api_headers()
         )
         _require_ok(response, "download state")
-        return json.loads(response.text)
+        return decode_state_file(response.text)
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=2))
 async def save_state(state: dict[str, Any]) -> dict[str, Any]:
-    payload = json.dumps(state, ensure_ascii=False).encode("utf-8")
+    payload = encode_state_file(state)
     with httpx.Client(timeout=30) as client:
         previous = _list_state_files(client)
         response = client.post(
             f"{_api_base()}/v1/files",
             headers=_api_headers(),
             data={"purpose": STATE_PURPOSE},
-            files={"file": (STATE_FILENAME, payload, "application/json")},
+            files={"file": (STATE_FILENAME, payload, "application/jsonl")},
         )
         _require_ok(response, "upload state")
         file_id = response.json()["id"]

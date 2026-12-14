@@ -3,6 +3,8 @@ from pathlib import Path
 
 from worker.workflows.om_immo import (
     compute_new,
+    decode_state_file,
+    encode_state_file,
     extract_address,
     extract_price,
     extract_status,
@@ -67,3 +69,17 @@ def test_extract_status():
 def test_state_roundtrip_shape():
     state = {"version": 1, "updated_at": "2026-01-01T00:00:00", "known": {"1": {"id": "1"}}}
     assert json.loads(json.dumps(state)) == state
+
+
+def test_state_file_roundtrip():
+    state = {
+        "version": 1,
+        "updated_at": "2026-01-01T00:00:00",
+        "known": {"4373040": {"id": "4373040", "address": "Rue X 1, 5030 Gembloux"}},
+    }
+    content = encode_state_file(state).decode("utf-8")
+    assert len(content.strip().splitlines()) == 1
+    line = json.loads(content.strip())
+    assert line["custom_id"] == "om-immo-state"
+    assert line["body"]["messages"][0]["role"] == "user"
+    assert decode_state_file(content) == state
