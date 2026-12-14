@@ -185,11 +185,18 @@ def _api_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {_bearer_token()}"}
 
 
+def _require_ok(response: httpx.Response, context: str) -> None:
+    if response.is_error:
+        raise RuntimeError(
+            f"{context} failed with HTTP {response.status_code}: {response.text[:500]}"
+        )
+
+
 def _list_state_files(client: httpx.Client) -> list[dict[str, Any]]:
     response = client.get(
         f"{_api_base()}/v1/files", params={"purpose": STATE_PURPOSE}, headers=_api_headers()
     )
-    response.raise_for_status()
+    _require_ok(response, "list files")
     return [f for f in response.json().get("data", []) if f.get("filename") == STATE_FILENAME]
 
 
@@ -227,7 +234,7 @@ async def load_state() -> dict[str, Any] | None:
         response = client.get(
             f"{_api_base()}/v1/files/{matching[0]['id']}/content", headers=_api_headers()
         )
-        response.raise_for_status()
+        _require_ok(response, "download state")
         return json.loads(response.text)
 
 
@@ -242,7 +249,7 @@ async def save_state(state: dict[str, Any]) -> dict[str, Any]:
             data={"purpose": STATE_PURPOSE},
             files={"file": (STATE_FILENAME, payload, "application/json")},
         )
-        response.raise_for_status()
+        _require_ok(response, "upload state")
         file_id = response.json()["id"]
         for old in previous:
             if old["id"] == file_id:
