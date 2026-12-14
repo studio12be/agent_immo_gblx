@@ -47,6 +47,7 @@ GEMBLOUX_COMMUNES = frozenset(
 )
 
 OFFER_HREF_RE = re.compile(r"/fr/offre/(\d+)")
+SLUG_POSTAL_RE = re.compile(r"-(\d{4})-([a-z0-9-]+)")
 POSTAL_RE = re.compile(r"\b(\d{4})\b")
 PRICE_RE = re.compile(r"(?:à\s*partir\s*de\s*)?€\s*[\d\s.,]+", re.IGNORECASE)
 SOLD_LABELS = frozenset({"vendu", "loué", "loue"})
@@ -82,21 +83,30 @@ def _card_text(anchor: Any) -> str:
 def extract_address(card_text: str) -> tuple[str | None, str | None]:
     """Return (address_line, postal_code) from a listing card text.
 
-    When the street sits on its own line just above the postal line, both
-    lines are joined; a single line holding street and postal code is kept
-    as is.
+    The site renders the street, the postal code and the commune as separate
+    elements; it also merges them on one line in some themes, so both shapes
+    are handled.
     """
-    lines = card_text.splitlines()
+    lines = [line.strip() for line in card_text.splitlines() if line.strip()]
     for index, line in enumerate(lines):
         match = POSTAL_RE.search(line)
-        if not match or not re.search(r"[A-Za-zÀ-ÿ]", line):
+        if not match:
             continue
         postal = match.group(1)
-        if line.lstrip().startswith(postal) and index > 0:
-            previous = lines[index - 1].strip()
-            if previous and not POSTAL_RE.search(previous):
-                return f"{previous} {line.strip()}", postal
-        return line.strip(), postal
+        remainder = line.replace(match.group(0), "", 1).strip(" ,;-")
+        if remainder and re.search(r"[A-Za-zÀ-ÿ]", remainder):
+            return line, postal
+        parts = []
+        if index > 0 and re.search(r"[A-Za-zÀ-ÿ]", lines[index - 1]) and not POSTAL_RE.search(lines[index - 1]):
+            parts.append(lines[index - 1])
+        parts.append(line)
+        if (
+            index + 1 < len(lines)
+            and re.search(r"[A-Za-zÀ-ÿ]", lines[index + 1])
+            and not POSTAL_RE.search(lines[index + 1])
+        ):
+            parts.append(lines[index + 1])
+        return " ".join(parts), postal
     return None, None
 
 
@@ -133,6 +143,11 @@ def parse_listings(html: str, category: str) -> list[dict[str, Any]]:
         seen.add(offer_id)
         card_text = _card_text(anchor)
         address_line, postal_code = extract_address(card_text)
+        slug_match = SLUG_POSTAL_RE.search(anchor["href"])
+        if slug_match:
+            postal_code = slug_match.group(1)
+            if address_line is None:
+                address_line = f"{postal_code} {slug_match.group(2).replace('-', ' ')}"
         listings.append(
             {
                 "id": offer_id,
@@ -203,16 +218,24 @@ async def fetch_listings() -> dict[str, Any]:
     }
     listings: list[dict[str, Any]] = []
     page_counts: dict[str, int] = {}
+    page_errors: dict[str, str] = {}
     async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=True) as client:
         for category in SALE_CATEGORIES:
-            response = await client.get(f"{BASE_URL}/fr/ventes/{category}")
-            response.raise_for_status()
+            try:
+                response = await client.get(f"{BASE_URL}/fr/ventes/{category}")
+                response.raise_for_status()
+            except httpx.HTTPError as error:
+                page_errors[category] = str(error)[:200]
+                continue
             page_listings = parse_listings(response.text, category)
             page_counts[category] = len(page_listings)
             listings.extend(page_listings)
+    if not listings and page_errors:
+        raise RuntimeError(f"all listing pages failed: {page_errors}")
     return {
         "fetched_at": datetime.now().isoformat(),
         "page_counts": page_counts,
+        "page_errors": page_errors,
         "listings": listings,
     }
 

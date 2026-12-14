@@ -52,13 +52,20 @@ def test_compute_new_reports_only_unknown():
     assert set(updated) == {"111", "222", "333"}
 
 
-def test_extract_address_and_price():
-    text = "Maison\nRue Eugène-Coulon 22\n5032 Bothey\nÀ partir de € 399.000"
+def test_extract_address_and_price_split_lines():
+    text = "Maison\nRue Eugène-Coulon 22\n5032\nBothey\nÀ partir de € 399.000"
     address, postal = extract_address(text)
     assert postal == "5032"
-    assert "Eugène-Coulon" in address
+    assert address == "Rue Eugène-Coulon 22 5032 Bothey"
     assert "399.000" in extract_price(text)
     assert extract_status(text) is None
+
+
+def test_extract_address_single_line():
+    text = "Maison\nRue Eugène-Coulon 22, 5030 Gembloux\n€ 399.000"
+    address, postal = extract_address(text)
+    assert postal == "5030"
+    assert address == "Rue Eugène-Coulon 22, 5030 Gembloux"
 
 
 def test_extract_status():
