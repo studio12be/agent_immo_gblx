@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from worker.workflows.om_immo import (
+    STUDIO_URL,
     build_schedule_update,
     build_slack_message,
     compute_new,
@@ -110,7 +111,17 @@ def test_build_slack_message():
         {"address": "Rue X 1 5030 Gembloux", "price": "\u20ac 199.000", "status": None, "url": "u1"},
         {"address": "Rue Y 2 5032 Mazy", "price": "\u20ac 285.000", "status": "vendu", "url": "u2"},
     ]
-    message = build_slack_message(listings)
+    message = build_slack_message(listings, 15, 14, 4, {})
     assert "2 nouveau(x)" in message
     assert "Rue X 1 5030 Gembloux, \u20ac 199.000 \u2014 u1" in message
     assert "(vendu)" in message
+    assert "Biens actuels dans l'entité : 15" in message
+    assert "Vendus ignorés : 4" in message
+    assert "<" + STUDIO_URL + "|Voir le détail dans Studio>" in message
+
+
+def test_build_slack_idle_message():
+    message = build_slack_message([], 15, 14, 0, {"terrains": "HTTP 403"})
+    assert "rien de nouveau" in message
+    assert ":warning: Pages en échec ce tour : terrains" in message
+    assert "Voir le détail dans Studio" in message

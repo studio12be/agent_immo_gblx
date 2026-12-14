@@ -21,6 +21,7 @@ with workflows.workflow.unsafe.imports_passed_through():
     from bs4 import BeautifulSoup
 
 WORKFLOW_NAME = "om-immo-gembloux-watch"
+STUDIO_URL = "https://console.mistral.ai/build/workflows/deployments/om-immo-gembloux-watch"
 BASE_URL = "https://om-immo.be"
 SALE_CATEGORIES = (
     "maisons",
@@ -182,8 +183,26 @@ def compute_new(
     return new_listings, updated, skipped_sold
 
 
-def build_slack_message(new_listings: list[dict[str, Any]]) -> str:
-    lines = [f"*{len(new_listings)} nouveau(x) bien(s) a vendre dans l'entite de Gembloux :*"]
+def build_slack_message(
+    new_listings: list[dict[str, Any]],
+    gembloux_total: int,
+    known_total: int,
+    skipped_sold: int,
+    page_errors: dict[str, str],
+) -> str:
+    summary = (
+        f"Biens actuels dans l'entité : {gembloux_total} · "
+        f"Connus : {known_total} · Vendus ignorés : {skipped_sold}"
+    )
+    if page_errors:
+        summary += f"\n:warning: Pages en échec ce tour : {', '.join(sorted(page_errors))}"
+    link = f"<{STUDIO_URL}|Voir le détail dans Studio>"
+    if not new_listings:
+        return (
+            ":white_check_mark: *Veille OM-IMMO Gembloux* — exécution terminée, "
+            f"rien de nouveau.\n{summary}\n{link}"
+        )
+    lines = [f":house_buildings: *{len(new_listings)} nouveau(x) bien(s) à vendre dans l'entité de Gembloux :*"]
     for item in new_listings[:20]:
         parts = [item.get("address") or "Adresse inconnue"]
         if item.get("price"):
@@ -193,6 +212,8 @@ def build_slack_message(new_listings: list[dict[str, Any]]) -> str:
         lines.append(f"- {', '.join(parts)} — {item['url']}")
     if len(new_listings) > 20:
         lines.append(f"- … et {len(new_listings) - 20} autres")
+    lines.append("")
+    lines.append(f"{summary}\n{link}")
     return "\n".join(lines)
 
 
@@ -367,13 +388,21 @@ class OmImmoGemblouxWatch:
             }
         )
 
-        notification: dict[str, Any] = {"sent": False, "reason": "nothing new"}
+        notification: dict[str, Any] = {"sent": False, "reason": "slack webhook not configured"}
         if params.test_notification:
             notification = await send_slack_notification(
                 ":house_buildings: Test de la veille OM-IMMO Gembloux — la notification fonctionne."
             )
-        elif new_listings and not params.force_baseline:
-            notification = await send_slack_notification(build_slack_message(new_listings))
+        else:
+            notification = await send_slack_notification(
+                build_slack_message(
+                    new_listings if not params.force_baseline else [],
+                    len(gembloux),
+                    len(updated_known),
+                    skipped_sold,
+                    fetched.get("page_errors", {}),
+                )
+            )
 
         return {
             "baseline": state is None or params.force_baseline,
