@@ -57,6 +57,7 @@ class WatchInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     force_baseline: bool = False
+    test_notification: bool = False
 
 
 def _strip_accents(text: str) -> str:
@@ -179,6 +180,33 @@ def compute_new(
             continue
         new_listings.append(item)
     return new_listings, updated, skipped_sold
+
+
+def build_slack_message(new_listings: list[dict[str, Any]]) -> str:
+    lines = [f"*{len(new_listings)} nouveau(x) bien(s) a vendre dans l'entite de Gembloux :*"]
+    for item in new_listings[:20]:
+        parts = [item.get("address") or "Adresse inconnue"]
+        if item.get("price"):
+            parts.append(item["price"])
+        if item.get("status"):
+            parts.append(f"({item['status']})")
+        lines.append(f"- {', '.join(parts)} — {item['url']}")
+    if len(new_listings) > 20:
+        lines.append(f"- … et {len(new_listings) - 20} autres")
+    return "\n".join(lines)
+
+
+@workflows.activity(start_to_close_timeout=timedelta(minutes=1))
+async def send_slack_notification(message: str) -> dict[str, Any]:
+    import os
+
+    webhook_url = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+    if not webhook_url:
+        return {"sent": False, "reason": "SLACK_WEBHOOK_URL not configured"}
+    with httpx.Client(timeout=15) as client:
+        response = client.post(webhook_url, json={"text": message})
+        _require_ok(response, "slack notification")
+    return {"sent": True}
 
 
 def _bearer_token() -> str:
@@ -339,6 +367,14 @@ class OmImmoGemblouxWatch:
             }
         )
 
+        notification: dict[str, Any] = {"sent": False, "reason": "nothing new"}
+        if params.test_notification:
+            notification = await send_slack_notification(
+                ":house_buildings: Test de la veille OM-IMMO Gembloux — la notification fonctionne."
+            )
+        elif new_listings and not params.force_baseline:
+            notification = await send_slack_notification(build_slack_message(new_listings))
+
         return {
             "baseline": state is None or params.force_baseline,
             "fetched_at": fetched["fetched_at"],
@@ -349,4 +385,5 @@ class OmImmoGemblouxWatch:
             "skipped_sold": skipped_sold,
             "new_listings": new_listings,
             "state_persisted": saved_info.get("saved", False),
+            "notification": notification,
         }

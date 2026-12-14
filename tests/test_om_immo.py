@@ -3,6 +3,7 @@ from pathlib import Path
 
 from worker.workflows.om_immo import (
     build_schedule_update,
+    build_slack_message,
     compute_new,
     extract_address,
     extract_price,
@@ -102,3 +103,14 @@ def test_build_schedule_update():
     assert body["schedule"]["schedule_id"] == "s1"
     assert body["schedule"]["cron_expressions"] == ["17 * * * *"]
     assert body["schedule"]["input"]["watch_state"] == {"version": 1, "known": {}}
+
+
+def test_build_slack_message():
+    listings = [
+        {"address": "Rue X 1 5030 Gembloux", "price": "\u20ac 199.000", "status": None, "url": "u1"},
+        {"address": "Rue Y 2 5032 Mazy", "price": "\u20ac 285.000", "status": "vendu", "url": "u2"},
+    ]
+    message = build_slack_message(listings)
+    assert "2 nouveau(x)" in message
+    assert "Rue X 1 5030 Gembloux, \u20ac 199.000 \u2014 u1" in message
+    assert "(vendu)" in message

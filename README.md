@@ -15,14 +15,18 @@ Studio qui vérifie chaque heure les biens à vendre sur
 4. Il compare avec l'état connu (stocké dans l'input du schedule, mis à jour
    via l'API Workflows) et retourne les nouveaux biens en sortie d'exécution —
    consultable dans l'historique du workflow dans Studio.
-5. Les biens marqués « Vendu » ou « Loué » sont enregistrés mais pas signalés.
+5. S'il y a du nouveau, il envoie une notification Slack via l'incoming
+   webhook du secret workspace `SLACK_WEBHOOK_URL` (sans ce secret, la veille
+   continue et la notification est simplement marquée non envoyée).
+6. Les biens marqués « Vendu » ou « Loué » sont enregistrés mais pas signalés.
 
 Le premier run sert de référence (baseline) : il n'annonce rien.
 
 ## Exécution manuelle
 
 Input par défaut `{}`. Avec `{"force_baseline": true}`, l'état connu est
-écrasé sans rien annoncer (utile après un changement de périmètre).
+écrasé sans rien annoncer (utile après un changement de périmètre). Avec
+`{"test_notification": true}`, un message de test est envoyé sur Slack.
 
 ## Structure
 
