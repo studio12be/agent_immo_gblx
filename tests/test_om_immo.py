@@ -2,12 +2,12 @@ import json
 from pathlib import Path
 
 from worker.workflows.om_immo import (
+    build_schedule_update,
     compute_new,
-    decode_state_file,
-    encode_state_file,
     extract_address,
     extract_price,
     extract_status,
+    find_state_schedule,
     is_gembloux,
     parse_listings,
 )
@@ -71,15 +71,27 @@ def test_state_roundtrip_shape():
     assert json.loads(json.dumps(state)) == state
 
 
-def test_state_file_roundtrip():
-    state = {
-        "version": 1,
-        "updated_at": "2026-01-01T00:00:00",
-        "known": {"4373040": {"id": "4373040", "address": "Rue X 1, 5030 Gembloux"}},
+def test_find_state_schedule():
+    schedules = [
+        {"schedule_id": "other", "input": {"foo": 1}},
+        {"schedule_id": "s1", "input": {"watch_state": None}},
+    ]
+    assert find_state_schedule(schedules)["schedule_id"] == "s1"
+    assert find_state_schedule([{"schedule_id": "x", "input": None}]) is None
+
+
+def test_build_schedule_update():
+    schedule = {
+        "schedule_id": "s1",
+        "input": {"watch_state": {"known": {"1": {}}}},
+        "cron_expressions": ["17 * * * *"],
+        "time_zone_name": "Europe/Brussels",
+        "policy": {"pause_on_failure": True},
+        "deployment_name": "om-immo-gembloux-watch",
     }
-    content = encode_state_file(state).decode("utf-8")
-    assert len(content.strip().splitlines()) == 1
-    line = json.loads(content.strip())
-    assert line["custom_id"] == "om-immo-state"
-    assert line["body"]["messages"][0]["role"] == "user"
-    assert decode_state_file(content) == state
+    body = build_schedule_update(schedule, {"version": 1, "known": {}})
+    assert body["workflow_identifier"] == "om-immo-gembloux-watch"
+    assert body["deployment_name"] == "om-immo-gembloux-watch"
+    assert body["schedule"]["schedule_id"] == "s1"
+    assert body["schedule"]["cron_expressions"] == ["17 * * * *"]
+    assert body["schedule"]["input"]["watch_state"] == {"version": 1, "known": {}}

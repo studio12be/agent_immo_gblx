@@ -2,7 +2,7 @@
 
 The workflow fetches every sale category of om-immo.be, keeps the listings
 located in the entity of Gembloux, diffs them against the known set stored as
-a JSON file via the Mistral Files API, and returns the new ones as the
+the input of its hourly schedule via the Workflows API, and returns the new ones as the
 execution output. Every side effect (HTTP, Files API) lives in an activity;
 the diff and filtering are deterministic workflow code.
 """
@@ -20,6 +20,7 @@ with workflows.workflow.unsafe.imports_passed_through():
     import httpx
     from bs4 import BeautifulSoup
 
+WORKFLOW_NAME = "om-immo-gembloux-watch"
 BASE_URL = "https://om-immo.be"
 SALE_CATEGORIES = (
     "maisons",
@@ -29,10 +30,7 @@ SALE_CATEGORIES = (
     "commercesbureaux",
     "entrepotsgarages",
 )
-STATE_FILENAME = "om-immo-gembloux-state.jsonl"
-STATE_PURPOSE = "batch"
-STATE_CUSTOM_ID = "om-immo-state"
-STATE_MODEL = "mistral-small-latest"
+STATE_KEY = "watch_state"
 GEMBLOUX_POSTAL_CODES = frozenset({"5030", "5031", "5032"})
 GEMBLOUX_COMMUNES = frozenset(
     {
@@ -47,6 +45,7 @@ GEMBLOUX_COMMUNES = frozenset(
         "corroy-le-chateau",
     }
 )
+
 OFFER_HREF_RE = re.compile(r"/fr/offre/(\d+)")
 POSTAL_RE = re.compile(r"\b(\d{4})\b")
 PRICE_RE = re.compile(r"(?:à\s*partir\s*de\s*)?€\s*[\d\s.,]+", re.IGNORECASE)
@@ -167,26 +166,6 @@ def compute_new(
     return new_listings, updated, skipped_sold
 
 
-def encode_state_file(state: dict[str, Any]) -> bytes:
-    """Encode the state as a valid batch JSONL line (storage only, never run)."""
-    line = {
-        "custom_id": STATE_CUSTOM_ID,
-        "body": {
-            "model": STATE_MODEL,
-            "max_tokens": 1,
-            "messages": [{"role": "user", "content": json.dumps(state, ensure_ascii=False)}],
-        },
-    }
-    return (json.dumps(line, ensure_ascii=False) + "\n").encode("utf-8")
-
-
-def decode_state_file(content: str) -> dict[str, Any]:
-    line = json.loads(content.strip().splitlines()[0])
-    if line.get("custom_id") != STATE_CUSTOM_ID:
-        raise ValueError(f"unexpected custom_id: {line.get('custom_id')}")
-    return json.loads(line["body"]["messages"][0]["content"])
-
-
 def _bearer_token() -> str:
     import os
     from pathlib import Path
@@ -214,75 +193,73 @@ def _require_ok(response: httpx.Response, context: str) -> None:
         )
 
 
-def _list_state_files(client: httpx.Client) -> list[dict[str, Any]]:
+def _list_schedules(client: httpx.Client) -> list[dict[str, Any]]:
     response = client.get(
-        f"{_api_base()}/v1/files", params={"purpose": STATE_PURPOSE}, headers=_api_headers()
+        f"{_api_base()}/v1/workflows/schedules",
+        params={"workflow_name": WORKFLOW_NAME},
+        headers=_api_headers(),
     )
-    _require_ok(response, "list files")
-    return [f for f in response.json().get("data", []) if f.get("filename") == STATE_FILENAME]
+    _require_ok(response, "list schedules")
+    return response.json().get("schedules", [])
 
 
-@workflows.activity(start_to_close_timeout=timedelta(minutes=5))
-async def fetch_listings() -> dict[str, Any]:
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-        )
-    }
-    listings: list[dict[str, Any]] = []
-    page_counts: dict[str, int] = {}
-    async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=True) as client:
-        for category in SALE_CATEGORIES:
-            response = await client.get(f"{BASE_URL}/fr/ventes/{category}")
-            response.raise_for_status()
-            page_listings = parse_listings(response.text, category)
-            page_counts[category] = len(page_listings)
-            listings.extend(page_listings)
-    return {
-        "fetched_at": datetime.now().isoformat(),
-        "page_counts": page_counts,
-        "listings": listings,
-    }
+def find_state_schedule(schedules: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for schedule in schedules:
+        input_data = schedule.get("input")
+        if isinstance(input_data, dict) and STATE_KEY in input_data:
+            return schedule
+    return None
+
+
+SCHEDULE_PASSTHROUGH_FIELDS = (
+    "cron_expressions",
+    "intervals",
+    "calendars",
+    "skip",
+    "start_at",
+    "end_at",
+    "jitter",
+    "time_zone_name",
+    "policy",
+    "max_executions",
+)
+
+
+def build_schedule_update(
+    schedule: dict[str, Any],
+    state: dict[str, Any] | None,
+) -> dict[str, Any]:
+    schedule_payload = {key: schedule[key] for key in SCHEDULE_PASSTHROUGH_FIELDS if key in schedule}
+    schedule_payload["schedule_id"] = schedule["schedule_id"]
+    base_input = schedule.get("input") if isinstance(schedule.get("input"), dict) else {}
+    schedule_payload["input"] = {**base_input, STATE_KEY: state}
+    body: dict[str, Any] = {"workflow_identifier": WORKFLOW_NAME, "schedule": schedule_payload}
+    if schedule.get("deployment_name"):
+        body["deployment_name"] = schedule["deployment_name"]
+    return body
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=2))
-async def load_state() -> dict[str, Any] | None:
+async def load_state_from_schedule() -> dict[str, Any]:
     with httpx.Client(timeout=30) as client:
-        matching = _list_state_files(client)
-        if not matching:
-            return None
-        matching.sort(key=lambda f: f.get("created_at", ""), reverse=True)
-        response = client.get(
-            f"{_api_base()}/v1/files/{matching[0]['id']}/content", headers=_api_headers()
-        )
-        _require_ok(response, "download state")
-        return decode_state_file(response.text)
+        schedule = find_state_schedule(_list_schedules(client))
+        if schedule is None:
+            return {"schedule_id": None, "state": None}
+        state = schedule["input"].get(STATE_KEY)
+        return {"schedule_id": schedule["schedule_id"], "state": state, "schedule": schedule}
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=2))
-async def save_state(state: dict[str, Any]) -> dict[str, Any]:
-    payload = encode_state_file(state)
+async def save_state_to_schedule(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload.get("schedule_id") is None:
+        return {"saved": False}
+    body = build_schedule_update(payload["schedule"], payload.get("state"))
     with httpx.Client(timeout=30) as client:
-        previous = _list_state_files(client)
         response = client.post(
-            f"{_api_base()}/v1/files",
-            headers=_api_headers(),
-            data={"purpose": STATE_PURPOSE},
-            files={"file": (STATE_FILENAME, payload, "application/jsonl")},
+            f"{_api_base()}/v1/workflows/schedules", json=body, headers=_api_headers()
         )
-        _require_ok(response, "upload state")
-        file_id = response.json()["id"]
-        for old in previous:
-            if old["id"] == file_id:
-                continue
-            try:
-                client.request(
-                    "DELETE", f"{_api_base()}/v1/files/{old['id']}", headers=_api_headers()
-                )
-            except httpx.HTTPError:
-                pass
-    return {"state_file_id": file_id, "replaced_files": len(previous)}
+        _require_ok(response, "save state to schedule")
+    return {"saved": True}
 
 
 @workflows.workflow.define(name="om-immo-gembloux-watch")
@@ -297,7 +274,8 @@ class OmImmoGemblouxWatch:
             if is_gembloux(item.get("address"), item.get("postal_code"))
         ]
 
-        state = None if params.force_baseline else await load_state()
+        state_info = None if params.force_baseline else await load_state_from_schedule()
+        state = (state_info or {}).get("state")
         known: dict[str, Any] = (state or {}).get("known", {})
         new_listings, updated_known, skipped_sold = compute_new(known, gembloux)
 
@@ -306,7 +284,13 @@ class OmImmoGemblouxWatch:
             "updated_at": fetched["fetched_at"],
             "known": updated_known,
         }
-        saved = await save_state(new_state)
+        saved_info = await save_state_to_schedule(
+            {
+                "schedule_id": (state_info or {}).get("schedule_id"),
+                "schedule": (state_info or {}).get("schedule"),
+                "state": new_state,
+            }
+        )
 
         return {
             "baseline": state is None or params.force_baseline,
@@ -317,5 +301,5 @@ class OmImmoGemblouxWatch:
             "new_count": len(new_listings),
             "skipped_sold": skipped_sold,
             "new_listings": new_listings,
-            "state_file_id": saved["state_file_id"],
+            "state_persisted": saved_info.get("saved", False),
         }

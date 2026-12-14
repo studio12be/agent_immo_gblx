@@ -12,9 +12,9 @@ Studio qui vérifie chaque heure les biens à vendre sur
 3. Il garde les biens situés dans l'entité de Gembloux : Gembloux, Lonzée,
    Beuzet, Ernage, Sauvenière, Grand-Leez, Bothey, Mazy, Corroy-le-Château
    (codes postaux 5030–5032).
-4. Il compare avec l'état connu (fichier JSON via l'API Mistral Files) et
-   retourne les nouveaux biens en sortie d'exécution — consultable dans
-   l'historique du workflow dans Studio.
+4. Il compare avec l'état connu (stocké dans l'input du schedule, mis à jour
+   via l'API Workflows) et retourne les nouveaux biens en sortie d'exécution —
+   consultable dans l'historique du workflow dans Studio.
 5. Les biens marqués « Vendu » ou « Loué » sont enregistrés mais pas signalés.
 
 Le premier run sert de référence (baseline) : il n'annonce rien.
