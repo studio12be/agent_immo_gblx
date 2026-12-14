@@ -193,6 +193,30 @@ def _require_ok(response: httpx.Response, context: str) -> None:
         )
 
 
+@workflows.activity(start_to_close_timeout=timedelta(minutes=5))
+async def fetch_listings() -> dict[str, Any]:
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+        )
+    }
+    listings: list[dict[str, Any]] = []
+    page_counts: dict[str, int] = {}
+    async with httpx.AsyncClient(headers=headers, timeout=30, follow_redirects=True) as client:
+        for category in SALE_CATEGORIES:
+            response = await client.get(f"{BASE_URL}/fr/ventes/{category}")
+            response.raise_for_status()
+            page_listings = parse_listings(response.text, category)
+            page_counts[category] = len(page_listings)
+            listings.extend(page_listings)
+    return {
+        "fetched_at": datetime.now().isoformat(),
+        "page_counts": page_counts,
+        "listings": listings,
+    }
+
+
 def _list_schedules(client: httpx.Client) -> list[dict[str, Any]]:
     response = client.get(
         f"{_api_base()}/v1/workflows/schedules",
