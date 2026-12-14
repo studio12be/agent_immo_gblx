@@ -13,10 +13,12 @@ import unicodedata
 from datetime import datetime, timedelta
 from typing import Any
 
-import httpx
 import mistralai.workflows as workflows
-from bs4 import BeautifulSoup
 from pydantic import BaseModel, ConfigDict
+
+with workflows.workflow.unsafe.imports_passed_through():
+    import httpx
+    from bs4 import BeautifulSoup
 
 BASE_URL = "https://om-immo.be"
 SALE_CATEGORIES = (
