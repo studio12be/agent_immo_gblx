@@ -125,3 +125,10 @@ def test_build_slack_idle_message():
     assert "rien de nouveau" in message
     assert ":warning: Pages en échec ce tour : terrains" in message
     assert "Voir le détail dans Studio" in message
+
+
+def test_watch_input_ignores_schedule_payload():
+    from worker.workflows.om_immo import WatchInput
+    params = WatchInput.model_validate({"watch_state": {"known": {"1": {}}}})
+    assert params.force_baseline is False
+    assert params.test_notification is False

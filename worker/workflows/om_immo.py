@@ -55,7 +55,9 @@ SOLD_LABELS = frozenset({"vendu", "loué", "loue"})
 
 
 class WatchInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # The schedule passes its whole input (including the watch_state payload)
+    # as the run input: ignore unknown keys instead of rejecting them.
+    model_config = ConfigDict(extra="ignore")
 
     force_baseline: bool = False
     test_notification: bool = False
