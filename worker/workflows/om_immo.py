@@ -42,15 +42,15 @@ WATCHED_COMMUNES = frozenset(
         "beuzet",
         "ernage",
         "sauveniere",
-        "grand-leez",
+        "grand leez",
         "bothey",
         "mazy",
-        "corroy-le-chateau",
-        "grand-manil",
-        "isnes-les-dames",
-        "walhain-saint-paul",
+        "corroy le chateau",
+        "grand manil",
+        "isnes les dames",
+        "walhain saint paul",
         "tongrinne",
-        "thorembais-saint-trond",
+        "thorembais saint trond",
         "onoz",
     }
 )
@@ -127,8 +127,13 @@ def is_watched_zone(address_line: str | None, postal_code: str | None) -> bool:
         return True
     if not address_line:
         return False
-    normalized = _strip_accents(address_line).lower()
-    return any(commune in normalized for commune in WATCHED_COMMUNES)
+    normalized = " ".join(
+        _strip_accents(address_line).lower().replace("-", " ").replace("'", " ").split()
+    )
+    return any(
+        normalized == commune or normalized.endswith(f" {commune}")
+        for commune in WATCHED_COMMUNES
+    )
 
 
 def extract_status(card_text: str) -> str | None:

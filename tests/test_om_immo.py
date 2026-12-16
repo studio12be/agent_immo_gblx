@@ -47,6 +47,8 @@ def test_is_watched_zone_matches_radius():
     assert is_watched_zone("Rue Z 3, 1457 Nil-Saint-Vincent-Saint-Martin", "1457") is False
     assert is_watched_zone("Rue Z 4, 1361 Thorembais-les-Béguinottes", "1361") is False
     assert is_watched_zone("Rue Z 5, 5140 Ligny", "5140") is False
+    assert is_watched_zone("Rue de Tongrinne 18, 5190 Balâtre", "5190") is False
+    assert is_watched_zone("Rue de Gembloux 7, 5190 Jemeppe-sur-Sambre", "5190") is False
 
 
 def test_compute_new_reports_only_unknown():
