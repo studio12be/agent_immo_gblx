@@ -123,7 +123,7 @@ def test_build_slack_message():
     assert "2 nouveau(x)" in message
     assert "Rue X 1 5030 Gembloux, \u20ac 199.000 \u2014 u1" in message
     assert "(vendu)" in message
-    assert "Biens actuels dans l'entité : 15" in message
+    assert "Biens actuels dans la zone : 15" in message
     assert "Vendus ignorés : 4" in message
     assert "<" + STUDIO_URL + "|Voir le détail dans Studio>" in message
 
