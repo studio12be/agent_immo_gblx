@@ -3,6 +3,7 @@ from pathlib import Path
 
 from worker.workflows.om_immo import (
     STUDIO_URL,
+    parse_immovillages,
     build_schedule_update,
     build_slack_message,
     compute_new,
@@ -142,3 +143,57 @@ def test_watch_input_ignores_schedule_payload():
     params = WatchInput.model_validate({"watch_state": {"known": {"1": {}}}})
     assert params.force_baseline is False
     assert params.test_notification is False
+
+
+def test_parse_immovillages():
+    payload = {
+        "result": {
+            "data": {
+                "allProperty": {
+                    "edges": [
+                        {
+                            "node": {
+                                "id": "abc-123",
+                                "type": "house",
+                                "attributes": {
+                                    "status": "available",
+                                    "location": {"city": "GEMBLOUX", "postal_code": "5030"},
+                                    "price": {"published_price": {"amount": 295000, "currency": "EUR"}},
+                                },
+                            }
+                        },
+                        {
+                            "node": {
+                                "id": "def-456",
+                                "type": "land",
+                                "attributes": {
+                                    "status": "option",
+                                    "location": {"city": "CHASTRE", "postal_code": "1450"},
+                                    "price": {"published_price": {"amount": 175000, "currency": "EUR"}},
+                                },
+                            }
+                        },
+                        {
+                            "node": {
+                                "id": "ghi-789",
+                                "type": "house",
+                                "attributes": {
+                                    "status": "sold",
+                                    "location": {"city": "GEMBLOUX", "postal_code": "5030"},
+                                },
+                            }
+                        },
+                    ]
+                }
+            }
+        }
+    }
+    listings = parse_immovillages(payload)
+    assert len(listings) == 2
+    first = listings[0]
+    assert first["id"] == "iv:abc-123"
+    assert first["url"].endswith("/fr/sale/abc-123/")
+    assert first["address"] == "Maison à Gembloux"
+    assert first["price"] == "\u20ac 295.000"
+    assert first["status"] is None
+    assert listings[1]["status"] == "sous option"

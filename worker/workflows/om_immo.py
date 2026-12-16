@@ -23,6 +23,22 @@ with workflows.workflow.unsafe.imports_passed_through():
 WORKFLOW_NAME = "om-immo-gembloux-watch"
 STUDIO_URL = "https://console.mistral.ai/build/workflows/deployments/om-immo-gembloux-watch"
 BASE_URL = "https://om-immo.be"
+IV_BASE_URL = "https://immovillages.com"
+IV_PAGE_DATA_URL = f"{IV_BASE_URL}/page-data/fr/sale/page-data.json"
+IV_TYPE_LABELS = {
+    "house": "maison",
+    "apartment": "appartement",
+    "land": "terrain",
+    "commercial": "commerce",
+    "office": "bureau",
+    "parking": "parking",
+}
+IV_ACTIVE_STATUSES = frozenset({"available", "option", "under_contract"})
+IV_STATUS_LABELS = {
+    "available": None,
+    "option": "sous option",
+    "under_contract": "sous compromis",
+}
 SALE_CATEGORIES = (
     "maisons",
     "appartements",
@@ -245,6 +261,40 @@ async def send_slack_notification(message: str) -> dict[str, Any]:
     return {"sent": True}
 
 
+def parse_immovillages(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Parse the Immo Villages page-data JSON into listing dicts."""
+    edges = ((payload.get("result") or {}).get("data") or {}).get("allProperty") or {}
+    nodes = [edge.get("node") or {} for edge in (edges.get("edges") or [])]
+    listings: list[dict[str, Any]] = []
+    for node in nodes:
+        attrs = node.get("attributes") or {}
+        status = attrs.get("status")
+        if status not in IV_ACTIVE_STATUSES:
+            continue
+        prop_id = node.get("id")
+        if not prop_id:
+            continue
+        loc = attrs.get("location") or {}
+        city = str(loc.get("city") or "").strip().title()
+        postal = str(loc.get("postal_code") or "").strip()
+        type_label = IV_TYPE_LABELS.get(node.get("type"), str(node.get("type") or "bien"))
+        price_attr = (attrs.get("price") or {}).get("published_price") or {}
+        amount = price_attr.get("amount")
+        price = f"€ {amount:,.0f}".replace(",", ".") if isinstance(amount, (int, float)) else None
+        listings.append(
+            {
+                "id": f"iv:{prop_id}",
+                "url": f"{IV_BASE_URL}/fr/sale/{prop_id}/",
+                "category": f"immovillages/{type_label}",
+                "address": f"{type_label.capitalize()} à {city}" if city else f"{type_label.capitalize()} (adresse indisponible)",
+                "postal_code": postal,
+                "price": price,
+                "status": IV_STATUS_LABELS.get(status),
+            }
+        )
+    return listings
+
+
 def _bearer_token() -> str:
     import os
     from pathlib import Path
@@ -294,6 +344,14 @@ async def fetch_listings() -> dict[str, Any]:
             page_listings = parse_listings(response.text, category)
             page_counts[category] = len(page_listings)
             listings.extend(page_listings)
+        try:
+            response = await client.get(IV_PAGE_DATA_URL)
+            response.raise_for_status()
+            iv_listings = parse_immovillages(response.json())
+            page_counts["immovillages"] = len(iv_listings)
+            listings.extend(iv_listings)
+        except (httpx.HTTPError, ValueError) as error:
+            page_errors["immovillages"] = str(error)[:200]
     if not listings and page_errors:
         raise RuntimeError(f"all listing pages failed: {page_errors}")
     return {
