@@ -10,7 +10,7 @@ from worker.workflows.om_immo import (
     extract_price,
     extract_status,
     find_state_schedule,
-    is_gembloux,
+    is_watched_zone,
     parse_listings,
 )
 
@@ -33,12 +33,20 @@ def test_parse_listings_extracts_offers():
     assert gembloux_item["url"].endswith("/fr/offre/4373040")
 
 
-def test_is_gembloux_matches_entity():
-    assert is_gembloux("Rue du Moulin 56, 5030 Gembloux", "5030")
-    assert is_gembloux("Rue de la Station 1, 5030 Lonzée", "5030")
-    assert is_gembloux("Chemin du Bois 2, 5031 Ernage", "5031")
-    assert is_gembloux("Rue X 1, 5000 Namur", "5000") is False
-    assert is_gembloux("Rue Y 2, 5002 Saint-Servais", "5002") is False
+def test_is_watched_zone_matches_radius():
+    assert is_watched_zone("Rue du Moulin 56, 5030 Gembloux", "5030")
+    assert is_watched_zone("Rue de la Station 1, 5030 Lonzée", "5030")
+    assert is_watched_zone("Chemin du Bois 2, 5031 Ernage", "5031")
+    assert is_watched_zone("Rue Basse 3, 5033 Sauvenière", "5033")
+    assert is_watched_zone("Rue de Chastre 5, 1451 Cortil-Noirmont", "1451")
+    assert is_watched_zone("Rue du Village 1, 5140 Tongrinne", "5140")
+    assert is_watched_zone("Rue X 1, 1457 Walhain-Saint-Paul", "1457")
+    assert is_watched_zone("Rue X 1, 5190 Onoz", "5190")
+    assert is_watched_zone("Rue X 1, 5000 Namur", "5000") is False
+    assert is_watched_zone("Rue Y 2, 5002 Saint-Servais", "5002") is False
+    assert is_watched_zone("Rue Z 3, 1457 Nil-Saint-Vincent-Saint-Martin", "1457") is False
+    assert is_watched_zone("Rue Z 4, 1361 Thorembais-les-Béguinottes", "1361") is False
+    assert is_watched_zone("Rue Z 5, 5140 Ligny", "5140") is False
 
 
 def test_compute_new_reports_only_unknown():

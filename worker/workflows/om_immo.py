@@ -32,8 +32,10 @@ SALE_CATEGORIES = (
     "entrepotsgarages",
 )
 STATE_KEY = "watch_state"
-GEMBLOUX_POSTAL_CODES = frozenset({"5030", "5031", "5032"})
-GEMBLOUX_COMMUNES = frozenset(
+WATCHED_POSTAL_CODES = frozenset(
+    {"5030", "5031", "5032", "5033", "1450", "1451", "1452"}
+)
+WATCHED_COMMUNES = frozenset(
     {
         "gembloux",
         "lonzee",
@@ -44,6 +46,12 @@ GEMBLOUX_COMMUNES = frozenset(
         "bothey",
         "mazy",
         "corroy-le-chateau",
+        "grand-manil",
+        "isnes-les-dames",
+        "walhain-saint-paul",
+        "tongrinne",
+        "thorembais-saint-trond",
+        "onoz",
     }
 )
 
@@ -114,13 +122,13 @@ def extract_address(card_text: str) -> tuple[str | None, str | None]:
     return None, None
 
 
-def is_gembloux(address_line: str | None, postal_code: str | None) -> bool:
-    if postal_code in GEMBLOUX_POSTAL_CODES:
+def is_watched_zone(address_line: str | None, postal_code: str | None) -> bool:
+    if postal_code in WATCHED_POSTAL_CODES:
         return True
     if not address_line:
         return False
     normalized = _strip_accents(address_line).lower()
-    return any(commune in normalized for commune in GEMBLOUX_COMMUNES)
+    return any(commune in normalized for commune in WATCHED_COMMUNES)
 
 
 def extract_status(card_text: str) -> str | None:
@@ -193,7 +201,7 @@ def build_slack_message(
     page_errors: dict[str, str],
 ) -> str:
     summary = (
-        f"Biens actuels dans l'entité : {gembloux_total} · "
+        f"Biens actuels dans la zone : {gembloux_total} · "
         f"Connus : {known_total} · Vendus ignorés : {skipped_sold}"
     )
     if page_errors:
@@ -204,7 +212,7 @@ def build_slack_message(
             ":white_check_mark: *Veille OM-IMMO Gembloux* — exécution terminée, "
             f"rien de nouveau.\n{summary}\n{link}"
         )
-    lines = [f":house_buildings: *{len(new_listings)} nouveau(x) bien(s) à vendre dans l'entité de Gembloux :*"]
+    lines = [f":house_buildings: *{len(new_listings)} nouveau(x) bien(s) à vendre à Gembloux et alentours (8 km) :*"]
     for item in new_listings[:20]:
         parts = [item.get("address") or "Adresse inconnue"]
         if item.get("price"):
@@ -369,7 +377,7 @@ class OmImmoGemblouxWatch:
         gembloux = [
             item
             for item in fetched["listings"]
-            if is_gembloux(item.get("address"), item.get("postal_code"))
+            if is_watched_zone(item.get("address"), item.get("postal_code"))
         ]
 
         state_info = None if params.force_baseline else await load_state_from_schedule()

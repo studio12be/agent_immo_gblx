@@ -1,6 +1,7 @@
 # agent_immo_gblx
 
-Veille immobilière OM-IMMO pour l'entité de Gembloux : un workflow Mistral
+Veille immobilière OM-IMMO pour Gembloux et les villages dans un rayon de 8 km
+(Chastre, Walhain-Saint-Paul, Tongrinne, Thorembais-Saint-Trond, Onoz…) : un workflow Mistral
 Studio qui vérifie plusieurs fois par jour (6:00 puis 9:13, 12:13, 15:13,
 18:13, heure de Bruxelles) les biens à vendre (maisons, appartements, immeubles de rapport, terrains,
 commerces/bureaux, entrepôts/garages) sur
@@ -12,7 +13,8 @@ commerces/bureaux, entrepôts/garages) sur
    démarre le workflow `om-immo-gembloux-watch`.
 2. Il télécharge les 6 catégories « Ventes » du site (maisons, appartements,
    immeubles de rapport, terrains, commerces/bureaux, entrepôts/garages).
-3. Il garde les biens situés dans l'entité de Gembloux : Gembloux, Lonzée,
+3. Il garde les biens situés dans Gembloux et les villages dans un rayon de 8 km
+(Chastre, Walhain-Saint-Paul, Tongrinne, Thorembais-Saint-Trond, Onoz…) : Gembloux, Lonzée,
    Beuzet, Ernage, Sauvenière, Grand-Leez, Bothey, Mazy, Corroy-le-Château
    (codes postaux 5030–5032).
 4. Il compare avec l'état connu (stocké dans l'input du schedule, mis à jour
