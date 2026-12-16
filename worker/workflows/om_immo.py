@@ -26,7 +26,6 @@ BASE_URL = "https://om-immo.be"
 SALE_CATEGORIES = (
     "maisons",
     "appartements",
-    "immeubles-de-rapport",
     "terrains",
     "commercesbureaux",
     "entrepotsgarages",

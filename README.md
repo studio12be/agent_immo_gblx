@@ -2,7 +2,8 @@
 
 Veille immobilière OM-IMMO pour l'entité de Gembloux : un workflow Mistral
 Studio qui vérifie plusieurs fois par jour (6:00 puis 9:13, 12:13, 15:13,
-18:13, heure de Bruxelles) les biens à vendre sur
+18:13, heure de Bruxelles) les biens à vendre (maisons, appartements, terrains, commerces/bureaux,
+entrepôts/garages) sur
 [om-immo.be](https://om-immo.be) et signale les nouveautés.
 
 ## Fonctionnement
